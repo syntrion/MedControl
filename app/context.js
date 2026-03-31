@@ -25,14 +25,65 @@ const statusAuto = (expected, received) => {
 
 const AppContext = createContext(null);
 
+const mapAct = a => ({
+  ...a,
+  expectedValue: a.expected_value,
+  receivedValue: a.received_value,
+  userId: a.user_id
+});
+
+const mapActRev = a => ({
+  patient: a.patient,
+  type: a.type,
+  insurance: a.insurance,
+  location: a.location,
+  date: a.date,
+  expected_value: a.expectedValue,
+  received_value: a.receivedValue,
+  status: a.status
+});
+
 const api = {
-  fetchActivities: async () => [],
-  createActivity: async (act) => ({ ...act, id: Date.now() }),
-  updateActivity: async (id, data) => ({ id, ...data }),
+  fetchActivities: async (userId) => {
+    const { data, error } = await window.supabase
+      .from('activities')
+      .select('*')
+      .eq('user_id', userId)
+      .order('date', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapAct);
+  },
+  createActivity: async (act, userId) => {
+    const { data, error } = await window.supabase
+      .from('activities')
+      .insert([{ ...mapActRev(act), user_id: userId }])
+      .select()
+      .single();
+    if (error) throw error;
+    return mapAct(data);
+  },
+  updateActivity: async (id, updates) => {
+    const { data, error } = await window.supabase
+      .from('activities')
+      .update(updates.receivedValue !== undefined ? { received_value: updates.receivedValue, status: updates.status } : updates)
+      .eq('id', id)
+      .select()
+      .single();
+    if (error) throw error;
+    return mapAct(data);
+  },
   login: async (email, pass) => {
-    await new Promise(r => setTimeout(r, 900));
-    if (!email || !pass) throw new Error('Preencha todos os campos');
-    return { id: '1', name: email.split('@')[0], email, specialty: 'Médico', crm: 'CRM/XX 000000' };
+    if (!email && !pass) {
+      const { data: { session } } = await window.supabase.auth.getSession();
+      if (!session) throw new Error('Sem sessão');
+      var user = session.user;
+    } else {
+      const { data, error } = await window.supabase.auth.signInWithPassword({ email, password: pass });
+      if (error) throw error;
+      var user = data.user;
+    }
+    const { data: profile } = await window.supabase.from('profiles').select('*').eq('id', user.id).single();
+    return { id: user.id, email: user.email, name: profile?.name || user.email.split('@')[0], specialty: profile?.specialty || 'Médico', crm: profile?.crm || '—' };
   },
 };
 
@@ -90,18 +141,22 @@ window.AppProvider = function AppProvider({ children }) {
   const login = useCallback(async (email, pass) => {
     const u = await api.login(email, pass);
     setUser(u);
+    const data = await api.fetchActivities(u.id);
+    setActivities(data);
     const seen = localStorage.getItem('mc_onb_seen');
     if (!seen) { setOnboarding(true); localStorage.setItem('mc_onb_seen', '1'); }
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    await window.supabase.auth.signOut();
     setUser(null); setActivities([]); setNotifications([]);
     setPage('dashboard');
   }, []);
 
   const addActivity = useCallback(async (form) => {
+    if (!user) return;
     const status = statusAuto(form.expectedValue, form.receivedValue);
-    const act = await api.createActivity({ ...form, status });
+    const act = await api.createActivity({ ...form, status }, user.id);
     setActivities(prev => [act, ...prev]);
     if (status === 'divergent') {
       const diff = (form.expectedValue || 0) - (form.receivedValue || 0);
@@ -120,16 +175,23 @@ window.AppProvider = function AppProvider({ children }) {
       }, ...prev]);
     }
     showToast('Atividade registrada!');
-  }, [showToast]);
+  }, [user, showToast]);
 
   const updateActivityValues = useCallback(async (id, receivedValue) => {
-    setActivities(prev => prev.map(a => {
-      if (a.id !== id) return a;
-      const status = statusAuto(a.expectedValue, receivedValue);
-      return { ...a, receivedValue, status };
-    }));
+    if (!user) return;
+    const old = activities.find(a => a.id === id);
+    if (!old) return;
+    const status = statusAuto(old.expectedValue, receivedValue);
+    const updated = await api.updateActivity(id, { receivedValue, status });
+    setActivities(prev => prev.map(a => a.id === id ? updated : a));
     showToast('Valores atualizados!');
-  }, [showToast]);
+  }, [user, activities, showToast]);
+
+  useEffect(() => {
+    window.supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) { api.login('', '').catch(() => {}); }
+    });
+  }, []);
 
   const markAllRead = useCallback(() => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));

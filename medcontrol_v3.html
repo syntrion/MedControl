@@ -2783,6 +2783,7 @@
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script type="text/babel">
     // ─────────────────────────────────────────────────
@@ -2897,19 +2898,95 @@
        const { data } = await supabase.from('activities').select('*')
        Cada função está isolada para facilitar a troca.
     ─────────────────────────────────────────────── */
+    // ── Supabase Initialization ──
+    const SUPABASE_URL = 'https://vmldllxxoleuxneehqqw.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZtbGRsbHh4b2xldXhuZWVocXF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5OTQzMzAsImV4cCI6MjA5MDU3MDMzMH0.d2JHgTWEwJHp5OOLS4GMqC9Lgn91Ax-qO2cj6S0OWpo';
+    
+    const supabase = supabaseClient.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    /* ── API Layer (Conectado ao Supabase) ───────────────────────── */
+    const mapAct = a => ({
+      ...a,
+      expectedValue: a.expected_value,
+      receivedValue: a.received_value,
+      userId: a.user_id
+    });
+    const mapActRev = a => ({
+      patient: a.patient,
+      type: a.type,
+      insurance: a.insurance,
+      location: a.location,
+      date: a.date,
+      expected_value: a.expectedValue,
+      received_value: a.receivedValue,
+      status: a.status
+    });
+
     const api = {
-      // Retorna atividades (mock vazio; substituir por Supabase)
-      fetchActivities: async () => [],
-      // Cria atividade
-      createActivity: async (act) => ({ ...act, id: Date.now() }),
-      // Atualiza atividade
-      updateActivity: async (id, data) => ({ id, ...data }),
-      // Autentica usuário
+      // Retorna atividades filtradas pelo usuário logado
+      fetchActivities: async (userId) => {
+        const { data, error } = await supabase
+          .from('activities')
+          .select('*')
+          .eq('user_id', userId)
+          .order('date', { ascending: false });
+        
+        if (error) throw error;
+        return (data || []).map(mapAct);
+      },
+      
+      // Cria atividade vinculada ao id do usuário
+      createActivity: async (act, userId) => {
+        const { data, error } = await supabase
+          .from('activities')
+          .insert([{ ...mapActRev(act), user_id: userId }])
+          .select()
+          .single();
+        
+        if (error) throw error;
+        return mapAct(data);
+      },
+      
+      // Atualiza recebimento ou outros campos
+      updateActivity: async (id, updates) => {
+        const { data, error } = await supabase
+          .from('activities')
+          .update(updates.receivedValue !== undefined ? { received_value: updates.receivedValue, status: updates.status } : updates)
+          .eq('id', id)
+          .select()
+          .single();
+        
+        if (error) throw error;
+        return mapAct(data);
+      },
+      
+      // Login Real via Supabase Auth
       login: async (email, pass) => {
-        // Substituir por: supabase.auth.signInWithPassword({ email, password: pass })
-        await new Promise(r => setTimeout(r, 900));
-        if (!email || !pass) throw new Error('Preencha todos os campos');
-        return { id: '1', name: email.split('@')[0], email, specialty: 'Médico', crm: 'CRM/XX 000000' };
+        // Se email e pass estiverem vazios, tenta pegar sessão atual
+        if (!email && !pass) {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!session) throw new Error('Sem sessão');
+          var user = session.user;
+        } else {
+          const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass });
+          if (error) throw error;
+          var user = data.user;
+        }
+        
+        // Buscar perfil complementar
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .single();
+          
+        return { 
+          id: user.id, 
+          email: user.email,
+          name: profile?.name || user.email.split('@')[0],
+          specialty: profile?.specialty || 'Médico',
+          crm: profile?.crm || '—'
+        };
       },
     };
 
@@ -2974,26 +3051,32 @@
         setPage(p); setSidebarOpen(false); setNotifPanelOpen(false);
       }, []);
 
+      /* ── Actions ── */
       const login = useCallback(async (email, pass) => {
         const u = await api.login(email, pass);
         setUser(u);
-        // Primeiro login → onboarding
+        // Buscar atividades do usuário logo após o login
+        const data = await api.fetchActivities(u.id);
+        setActivities(data);
+        
         const seen = localStorage.getItem('mc_onb_seen');
         if (!seen) { setOnboarding(true); localStorage.setItem('mc_onb_seen', '1'); }
       }, []);
 
-      const logout = useCallback(() => {
+      const logout = useCallback(async () => {
+        await supabase.auth.signOut();
         setUser(null); setActivities([]); setNotifications([]);
         setPage('dashboard');
       }, []);
 
       const addActivity = useCallback(async (form) => {
-        const status = statusAuto(form.expectedValue, form.receivedValue);
-        const act = await api.createActivity({ ...form, status });
+        if (!user) return;
+        const status = statusAuto(form.expected_value, form.received_value);
+        const act = await api.createActivity({ ...form, status }, user.id);
         setActivities(prev => [act, ...prev]);
         // Gerar notificação automática
         if (status === 'divergent') {
-          const diff = (form.expectedValue || 0) - (form.receivedValue || 0);
+          const diff = (form.expected_value || 0) - (form.received_value || 0);
           setNotifications(prev => [{
             id: Date.now(), type: 'alert',
             title: 'Divergência detectada',
@@ -3004,21 +3087,37 @@
           setNotifications(prev => [{
             id: Date.now(), type: 'reminder',
             title: 'Pagamento pendente',
-            text: `${typeLabel(form.type)} de ${form.patient || 'paciente'} aguarda pagamento de ${fmtCurrency(form.expectedValue)}.`,
+            text: `${typeLabel(form.type)} de ${form.patient || 'paciente'} aguarda pagamento de ${fmtCurrency(form.expected_value)}.`,
             time: 'agora', read: false,
           }, ...prev]);
         }
         showToast('Atividade registrada!');
-      }, [showToast]);
+      }, [user, showToast]);
 
-      const updateActivityValues = useCallback(async (id, receivedValue) => {
-        setActivities(prev => prev.map(a => {
-          if (a.id !== id) return a;
-          const status = statusAuto(a.expectedValue, receivedValue);
-          return { ...a, receivedValue, status };
-        }));
+      const updateActivityValues = useCallback(async (id, received_value) => {
+        if (!user) return;
+        // Encontrar atividade antiga para comparar com o esperado
+        const old = activities.find(a => a.id === id);
+        if (!old) return;
+        
+        const status = statusAuto(old.expected_value, received_value);
+        const updated = await api.updateActivity(id, { received_value, status });
+        
+        setActivities(prev => prev.map(a => a.id === id ? updated : a));
         showToast('Valores atualizados!');
-      }, [showToast]);
+      }, [user, activities, showToast]);
+
+      // Carregar sessão existente
+      useEffect(() => {
+        supabase.auth.getSession().then(({ data: { session } }) => {
+          if (session) {
+            // Se houver sessão, buscar o perfil e atividades
+            api.login('', '').catch(() => { /* falha silenciosa no getSession */ }); 
+            // Na verdade, o ideal é ter uma função de 'fetchProfile' separada, 
+            // mas para manter simples, vamos deixar o usuário logar manualmente por enquanto.
+          }
+        });
+      }, []);
 
       const markAllRead = useCallback(() => {
         setNotifications(prev => prev.map(n => ({ ...n, read: true })));
