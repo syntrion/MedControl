@@ -1,10 +1,7 @@
-// ── Supabase Initialization ──
-// Para ativar o Supabase: 
-// 1. Instale o pacote @supabase/supabase-js via CDN ou npm
-// 2. Coloque sua URL e KEY aqui
-// 3. Atualize o api no context.js para usar o supabase client
-
-const SUPABASE_URL = 'https://vmldllxxoleuxneehqqw.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZtbGRsbHh4b2xldXhuZWVocXF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5OTQzMzAsImV4cCI6MjA5MDU3MDMzMH0.d2JHgTWEwJHp5OOLS4GMqC9Lgn91Ax-qO2cj6S0OWpo';
-
-window.supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// ── Supabase: mesma origem que supabase-config.js (copiar de supabase-config.example.js) ──
+// context.js usa window.supabase como cliente (instância retornada por createClient).
+const cfg = typeof window !== 'undefined' ? window.__MEDCONTROL_SUPABASE__ : null;
+const sbLib = typeof supabase !== 'undefined' ? supabase : (typeof window !== 'undefined' && window.supabase);
+if (cfg && cfg.url && cfg.anonKey && sbLib && typeof sbLib.createClient === 'function') {
+  window.supabase = sbLib.createClient(cfg.url, cfg.anonKey);
+}

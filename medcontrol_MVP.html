@@ -1237,6 +1237,7 @@ body::before {
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="supabase-config.js"></script>
 
 <script type="text/babel">
     // ─────────────────────────────────────────────────
@@ -1360,11 +1361,11 @@ body::before {
        const { data } = await supabase.from('activities').select('*')
        Cada função está isolada para facilitar a troca.
     ─────────────────────────────────────────────── */
-    // ── Supabase Initialization ──
-    const SUPABASE_URL = 'https://vmldllxxoleuxneehqqw.supabase.co';
-    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZtbGRsbHh4b2xldXhuZWVocXF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5OTQzMzAsImV4cCI6MjA5MDU3MDMzMH0.d2JHgTWEwJHp5OOLS4GMqC9Lgn91Ax-qO2cj6S0OWpo';
-    
-    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    // ── Supabase Initialization (URL e chave anon vêm de supabase-config.js) ──
+    const cfg = typeof window !== 'undefined' ? window.__MEDCONTROL_SUPABASE__ : null;
+    const supabase = cfg && cfg.url && cfg.anonKey && window.supabase
+      ? window.supabase.createClient(cfg.url, cfg.anonKey)
+      : null;
 
     /* ── API Layer (Conectado ao Supabase) ───────────────────────── */
     const mapAct = a => ({
@@ -1384,32 +1385,25 @@ body::before {
       status: a.status
     });
 
-    const api = {
-      // Retorna atividades filtradas pelo usuário logado
+    const api = supabase ? {
       fetchActivities: async (userId) => {
         const { data, error } = await supabase
           .from('activities')
           .select('*')
           .eq('user_id', userId)
           .order('date', { ascending: false });
-        
         if (error) throw error;
         return (data || []).map(mapAct);
       },
-      
-      // Cria atividade vinculada ao id do usuário
       createActivity: async (act, userId) => {
         const { data, error } = await supabase
           .from('activities')
           .insert([{ ...mapActRev(act), user_id: userId }])
           .select()
           .single();
-        
         if (error) throw error;
         return mapAct(data);
       },
-      
-      // Atualiza recebimento ou outros campos
       updateActivity: async (id, updates) => {
         const { data, error } = await supabase
           .from('activities')
@@ -1417,14 +1411,19 @@ body::before {
           .eq('id', id)
           .select()
           .single();
-        
         if (error) throw error;
         return mapAct(data);
       },
-      
-      // Login Real via Supabase Auth
+      signUp: async ({ email, password, name, crm }) => {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { name: name || '', crm: crm || '' } }
+        });
+        if (error) throw error;
+        return data;
+      },
       login: async (email, pass) => {
-        // Se email e pass estiverem vazios, tenta pegar sessão atual
         if (!email && !pass) {
           const { data: { session } } = await supabase.auth.getSession();
           if (!session) throw new Error('Sem sessão');
@@ -1434,28 +1433,26 @@ body::before {
           if (error) throw error;
           var user = data.user;
         }
-        
-        // Buscar perfil complementar
         const { data: profile } = await supabase
           .from('profiles')
           .select('*')
           .eq('id', user.id)
           .single();
-          
-        return { 
-          id: user.id, 
+        return {
+          id: user.id,
           email: user.email,
           name: (profile && profile.name) || user.email.split('@')[0],
           specialty: (profile && profile.specialty) || 'Médico',
           crm: (profile && profile.crm) || '—'
         };
       },
-    };
+    } : null;
 
     function AppProvider({ children }) {
       /* ── Auth ── */
-      const [user, setUser] = useState(null);          // null = deslogado
-      const [onboarding, setOnboarding] = useState(false); // mostrar onboarding após 1º login
+      const [user, setUser] = useState(null);
+      const [onboarding, setOnboarding] = useState(false);
+      const [authReady, setAuthReady] = useState(false);
 
       /* ── Navigation ── */
       const [page, setPage] = useState('dashboard');
@@ -1532,12 +1529,23 @@ body::before {
       const login = useCallback(async (email, pass) => {
         const u = await api.login(email, pass);
         setUser(u);
-        // Buscar atividades do usuário logo após o login
         const data = await api.fetchActivities(u.id);
         setActivities(data);
-        
         const seen = localStorage.getItem('mc_onb_seen');
         if (!seen) { setOnboarding(true); localStorage.setItem('mc_onb_seen', '1'); }
+      }, []);
+
+      const registerAccount = useCallback(async ({ email, password, name, crm }) => {
+        const data = await api.signUp({ email, password, name, crm });
+        if (data.session) {
+          const u = await api.login('', '');
+          setUser(u);
+          const acts = await api.fetchActivities(u.id);
+          setActivities(acts);
+          const seen = localStorage.getItem('mc_onb_seen');
+          if (!seen) { setOnboarding(true); localStorage.setItem('mc_onb_seen', '1'); }
+        }
+        return data;
       }, []);
 
       const logout = useCallback(async () => {
@@ -1584,16 +1592,34 @@ body::before {
         showToast('Valores atualizados!');
       }, [user, activities, showToast]);
 
-      // Carregar sessão existente
       useEffect(() => {
-        supabase.auth.getSession().then(({ data: { session } }) => {
-          if (session) {
-            // Se houver sessão, buscar o perfil e atividades
-            api.login('', '').catch(() => { /* falha silenciosa no getSession */ }); 
-            // Na verdade, o ideal é ter uma função de 'fetchProfile' separada, 
-            // mas para manter simples, vamos deixar o usuário logar manualmente por enquanto.
+        let cancelled = false;
+        (async () => {
+          try {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (cancelled) return;
+            if (session) {
+              const u = await api.login('', '');
+              setUser(u);
+              const data = await api.fetchActivities(u.id);
+              setActivities(data);
+              const seen = localStorage.getItem('mc_onb_seen');
+              if (!seen) { setOnboarding(true); localStorage.setItem('mc_onb_seen', '1'); }
+            }
+          } catch (e) {
+            setUser(null);
+            setActivities([]);
+          } finally {
+            if (!cancelled) setAuthReady(true);
+          }
+        })();
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+          if (event === 'SIGNED_OUT') {
+            setUser(null);
+            setActivities([]);
           }
         });
+        return () => { cancelled = true; subscription.unsubscribe(); };
       }, []);
 
       const markAllRead = useCallback(() => {
@@ -1609,7 +1635,7 @@ body::before {
 
       return h(AppContext.Provider, {
         value: {
-          user, login, logout,
+          user, login, logout, registerAccount, authReady,
           onboarding, setOnboarding,
           page, navigate,
           activities, addActivity, updateActivityValues,
@@ -1971,18 +1997,48 @@ body::before {
        LOGIN PAGE
     ══════════════════════════════════════════════ */
     function LoginPage() {
-      const { login } = useApp();
+      const { login, registerAccount } = useApp();
+      const [mode, setMode] = useState('login');
       const [email, setEmail] = useState('');
       const [pass, setPass] = useState('');
+      const [name, setName] = useState('');
+      const [crm, setCrm] = useState('');
       const [loading, setLoading] = useState(false);
       const [error, setError] = useState('');
+      const [info, setInfo] = useState('');
 
       const handleLogin = async () => {
-        setError(''); setLoading(true);
-        try { await login(email || 'demo@medcontrol.com', pass || '123456'); }
-        catch (e) { setError(e.message); }
+        setError(''); setInfo('');
+        if (!email.trim() || !pass) { setError('Informe e-mail e senha.'); return; }
+        setLoading(true);
+        try { await login(email.trim(), pass); }
+        catch (e) { setError(e.message || String(e)); }
         setLoading(false);
       };
+
+      const handleRegister = async () => {
+        setError(''); setInfo('');
+        if (!email.trim() || !pass || pass.length < 6) {
+          setError('E-mail e senha (mínimo 6 caracteres) são obrigatórios.');
+          return;
+        }
+        if (!name.trim()) { setError('Informe seu nome completo.'); return; }
+        setLoading(true);
+        try {
+          const data = await registerAccount({
+            email: email.trim(),
+            password: pass,
+            name: name.trim(),
+            crm: crm.trim()
+          });
+          if (!data.session) {
+            setInfo('Conta criada. Verifique seu e-mail para confirmar o cadastro antes de entrar.');
+          }
+        } catch (e) { setError(e.message || String(e)); }
+        setLoading(false);
+      };
+
+      const onSubmit = () => { if (mode === 'login') handleLogin(); else handleRegister(); };
 
       return h('div', { className: 'login-wrap' },
         h('div', { className: 'login-card' },
@@ -1993,6 +2049,15 @@ body::before {
           ),
           h('div', { className: 'login-form' },
             error && h('div', { style: { background: 'var(--danger-light)', border: '1px solid var(--danger-border)', borderRadius: 'var(--r-md)', padding: 'var(--sp-3) var(--sp-4)', fontSize: 'var(--fs-sm)', color: 'var(--danger)' } }, error),
+            info && h('div', { style: { background: 'var(--success-light, rgba(0,212,170,0.12))', border: '1px solid var(--success-border, rgba(0,212,170,0.35))', borderRadius: 'var(--r-md)', padding: 'var(--sp-3) var(--sp-4)', fontSize: 'var(--fs-sm)', color: 'var(--success, #00D4AA)' } }, info),
+            mode === 'register' && h('div', { className: 'form-group' },
+              h('label', { className: 'form-label' }, 'Nome completo'),
+              h('input', { className: 'form-input', type: 'text', placeholder: 'Dr(a). Nome Sobrenome', value: name, onChange: e => setName(e.target.value) })
+            ),
+            mode === 'register' && h('div', { className: 'form-group' },
+              h('label', { className: 'form-label' }, 'CRM (opcional)'),
+              h('input', { className: 'form-input', type: 'text', placeholder: '123456 SP', value: crm, onChange: e => setCrm(e.target.value) })
+            ),
             h('div', { className: 'form-group' },
               h('label', { className: 'form-label' }, 'E-mail'),
               h('input', { className: 'form-input', type: 'email', placeholder: 'seu@email.com', value: email, onChange: e => setEmail(e.target.value) })
@@ -2001,14 +2066,21 @@ body::before {
               h('label', { className: 'form-label' }, 'Senha'),
               h('input', {
                 className: 'form-input', type: 'password', placeholder: '••••••••', value: pass, onChange: e => setPass(e.target.value),
-                onKeyDown: e => e.key === 'Enter' && handleLogin()
+                onKeyDown: e => e.key === 'Enter' && onSubmit()
               })
             ),
-            h('button', { className: `btn btn-primary btn-lg btn-block ${loading ? 'loading' : ''}`, onClick: handleLogin },
-              loading ? h('div', { className: 'btn-spinner' }) : h(Icons.LogIn, { width: 18, height: 18 }),
-              loading ? 'Entrando...' : 'Entrar'
+            h('button', {
+              className: `btn btn-primary btn-lg btn-block ${loading ? 'loading' : ''}`,
+              onClick: onSubmit
+            },
+              loading ? h('div', { className: 'btn-spinner' }) : (mode === 'login' ? h(Icons.LogIn, { width: 18, height: 18 }) : h(Icons.User, { width: 18, height: 18 })),
+              loading ? (mode === 'login' ? 'Entrando...' : 'Criando conta...') : (mode === 'login' ? 'Entrar' : 'Criar conta')
             ),
-            h('div', { className: 'demo-hint' }, 'Use qualquer e-mail e senha para demonstração')
+            h('div', { style: { textAlign: 'center', marginTop: 'var(--sp-4)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' } },
+              mode === 'login'
+                ? h('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: () => { setMode('register'); setError(''); setInfo(''); } }, 'Não tem conta? Cadastre-se')
+                : h('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: () => { setMode('login'); setError(''); setInfo(''); } }, 'Já tem conta? Entrar')
+            )
           )
         )
       );
@@ -2973,9 +3045,17 @@ body::before {
        APP ROOT
     ══════════════════════════════════════════════ */
     function App() {
-      const { user, onboarding } = useApp() || {};
+      const { user, onboarding, authReady } = useApp() || {};
 
-      // Não logado → Login
+      if (!authReady) {
+        return h('div', { className: 'login-wrap' },
+          h('div', { className: 'login-card', style: { textAlign: 'center', padding: 'var(--sp-8)' } },
+            h('div', { className: 'btn-spinner', style: { margin: '0 auto var(--sp-4)' } }),
+            h('div', { style: { color: 'var(--text-muted)', fontSize: 'var(--fs-sm)' } }, 'Carregando sessão...')
+          )
+        );
+      }
+
       if (!user) return h(LoginPage);
 
       // Primeiro login → Onboarding
@@ -3013,10 +3093,30 @@ body::before {
     }
 
     /* ── Mount ── */
+    function BootConfigError() {
+      return h('div', { className: 'login-wrap' },
+        h('div', { className: 'login-card' },
+          h('div', { className: 'login-brand' },
+            h('div', { className: 'login-logo' }, h(Icons.Shield, { width: 26, height: 26 })),
+            h('div', { className: 'login-title' }, 'Configuração necessária'),
+            h('div', { className: 'login-sub' }, 'Supabase')
+          ),
+          h('div', { className: 'login-form' },
+            h('p', { style: { fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 } },
+              'Copie supabase-config.example.js para supabase-config.js e preencha com a URL e a chave anon do painel do Supabase (Settings → API).')
+          )
+        )
+      );
+    }
+
     console.log('Mounting MedControl Application...');
     try {
       const root = ReactDOM.createRoot(document.getElementById('root'));
-      root.render(h(AppProvider, null, h(App)));
+      if (!supabase || !api) {
+        root.render(h(BootConfigError));
+      } else {
+        root.render(h(AppProvider, null, h(App)));
+      }
       console.log('Mounting complete.');
     } catch (err) {
       console.error('Mounting failed:', err);
