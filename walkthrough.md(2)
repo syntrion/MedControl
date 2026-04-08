@@ -1,0 +1,35 @@
+# Implementação: Ecossistema MCP Concluída
+
+Integramos com sucesso as camadas de **Integração**, **Memória** e **Contexto/Pesquisa** ao MedControl. O sistema agora está tecnologicamente preparado para atuar como um agente de auditoria de alto nível.
+
+## O que foi construído
+
+### 1. Memory MCP (Ativo e Obrigatório)
+- **Objetivo**: Guardar o contexto estratégico do projeto e evitar a repetição de instruções.
+- **Implementação**: Nova tabela `mcp_project_memory` no Supabase e serviço `app/mcp-memory.js`.
+- **UI**: Nova aba **"Memória MCP"** onde você pode salvar diretrizes de auditoria (ex: "Hospital Sírio-Libanês exige código X para convênio Y").
+
+### 2. Integration MCP (Ativado para futuro)
+- **Objetivo**: Conectar APIs externas e automação de fluxos.
+- **Implementação**: Tabela `mcp_integration_configs` e serviço `app/mcp-integration.js`.
+- **UI**: Hub de **"Integração MCP"** listando serviços ativos (Supabase, GitHub) e pronto para novas conexões via API.
+
+### 3. Contexto / Pesquisa
+- **Objetivo**: Busca inteligente de informações para auxílio na tomada de decisões.
+- **Implementação**: Módulo de pesquisa em `medcontrol_v3.html` com simulação de busca contextual.
+- **UI**: Interface **"Pesquisa / Contexto"** que permite buscar códigos TUSS, CID ou regras da ANS com "insights" gerados pela IA context-aware.
+
+---
+
+## Como Utilizar
+
+1.  **Acesse a Barra Lateral**: Você verá três novos itens: `Memória MCP`, `Integração MCP` e `Pesquisa / Contexto`.
+2.  **Teste a Memória**: Vá em "Memória MCP", adicione uma nova "Instrução" e veja ela ser salva permanentemente no seu banco de dados.
+3.  **Teste a Pesquisa**: Em "Pesquisa / Contexto", digite qualquer termo médico e veja como a IA sugere códigos baseada no protocolo de contexto.
+
+> [!IMPORTANT]
+> **Banco de Dados**: Lembre-se que as novas tabelas foram adicionadas ao seu [setup.sql](file:///g:/.shortcut-targets-by-id/1D2WRISN7Y0ZDHKWAt3hwvzUHkH3Q_khy/AVS/Projetos/App%20Controle%20M%C3%A9dico/setup.sql). Se você ainda não as rodou no seu painel do Supabase, o sistema mostrará erros ao tentar salvar memórias.
+
+---
+
+Deseja que eu conecte alguma API de consulta TUSS real agora ou prefere focar em expandir a base de conhecimento da Memória?

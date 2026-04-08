@@ -42,5 +42,39 @@ CREATE POLICY "Usuários veem suas atividades" ON activities FOR SELECT USING (a
 DROP POLICY IF EXISTS "Usuários inserem suas atividades" ON activities;
 CREATE POLICY "Usuários inserem suas atividades" ON activities FOR INSERT WITH CHECK (auth.uid() = user_id);
 
+-- 45. Usuários atualizam suas atividades
 DROP POLICY IF EXISTS "Usuários atualizam suas atividades" ON activities;
 CREATE POLICY "Usuários atualizam suas atividades" ON activities FOR UPDATE USING (auth.uid() = user_id);
+
+-- 5. Tabelas MCP (Modelo Context Protocol)
+-- Tabela para guardar contexto do projeto (Memory MCP)
+CREATE TABLE IF NOT EXISTS public.mcp_project_memory (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users NOT NULL,
+  context_key TEXT NOT NULL,
+  context_value JSONB NOT NULL,
+  relevance INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- Tabela para gerenciar conexões externas (Integration MCP)
+CREATE TABLE IF NOT EXISTS public.mcp_integration_configs (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users NOT NULL,
+  service_name TEXT NOT NULL,
+  config_data JSONB NOT NULL,
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- RLS para as novas tabelas
+ALTER TABLE public.mcp_project_memory ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mcp_integration_configs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Usuários veem sua própria memória" ON mcp_project_memory FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Usuários inserem sua própria memória" ON mcp_project_memory FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Usuários atualizam sua própria memória" ON mcp_project_memory FOR UPDATE USING (auth.uid() = user_id);
+
+CREATE POLICY "Usuários veem suas integrações" ON mcp_integration_configs FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY "Usuários inserem suas integrações" ON mcp_integration_configs FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Usuários atualizam suas integrações" ON mcp_integration_configs FOR UPDATE USING (auth.uid() = user_id);

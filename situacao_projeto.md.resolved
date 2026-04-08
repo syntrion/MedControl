@@ -1,0 +1,130 @@
+# 📋 MedControl — Situação Atual do Projeto
+
+## Estrutura de Arquivos (como está hoje)
+
+```
+App Controle Médico/
+├── 🗂️ app/                        ← Módulos React (arquitetura nova)
+│   ├── context.js                 ✅ API Supabase integrada, estado global
+│   ├── main.js                    ✅ Entry point do React
+│   ├── components.js              ✅ Sidebar, Topbar, Toast, Modais
+│   ├── icons.js                   ✅ Ícones SVG
+│   ├── data.js                    ✅ Dados mock/helpers
+│   ├── pages-dashboard.js         ✅ Dashboard com KPIs
+│   ├── pages-register.js          ✅ Formulário de registro
+│   ├── pages-activities.js        ✅ Histórico de atividades
+│   ├── pages-audit.js             ✅ Tela de auditoria
+│   ├── pages-reports.js           ✅ Relatórios
+│   ├── pages-other.js             ✅ Perfil, configurações, notificações
+│   ├── supabase.js                ✅ Credenciais Supabase configuradas
+│   ├── mcp-integration.js         ⚠️ Arquivo vazio/placeholder
+│   └── mcp-memory.js              ⚠️ Arquivo vazio/placeholder
+│
+├── 📄 medcontrol_v3.html          ✅ ARQUIVO PRINCIPAL — usa os módulos de /app
+├── 📄 medcontrol_v3(visual).html  🗑️ REDUNDANTE — protótipo visual antigo
+├── 📄 medcontrol_MVP.html         🗑️ REDUNDANTE — MVP monolítico original
+├── 📄 styles.css                  ⚠️ CSS solto — verificar se está sendo usado
+├── 📄 setup.sql                   ✅ Schema do Supabase (já deve estar aplicado)
+├── 📄 merge.py                    🗑️ Script auxiliar de desenvolvimento — dispensável
+├── 📄 walkthrough.md              📚 Documentação da integração Supabase
+├── 📄 walkthrough.md(2)           🗑️ Duplicata do walkthrough
+└── 📁 node_modules/               ⚠️ Pasta de deps (mas app usa CDN — verificar necessidade)
+```
+
+---
+
+## ✅ O que já está funcionando
+
+| Módulo | Status | Detalhe |
+|--------|--------|---------|
+| **Autenticação** | ✅ Pronto | Login via Supabase Auth real |
+| **Banco de dados** | ✅ Pronto | Tabelas `profiles` e `activities` com RLS |
+| **CRUD de Atividades** | ✅ Pronto | Criar, listar e atualizar atendimentos |
+| **Dashboard** | ✅ Pronto | KPIs: esperado, recebido, perdas, pendentes |
+| **Auditoria** | ✅ Pronto | Detecção de divergências |
+| **Notificações** | ✅ Pronto | Alertas automáticos por divergência/pendência |
+| **Design "Clinical Dark"** | ✅ Pronto | Tema escuro premium aplicado |
+| **Onboarding** | ✅ Pronto | Fluxo de boas-vindas (primeira vez) |
+| **Mobile Nav** | ✅ Pronto | Navegação inferior para celular |
+
+---
+
+## ⚠️ Problemas Identificados
+
+### 🔴 Crítico
+- **Tela em branco possível**: A conversa anterior identificou problemas de renderização com Babel Standalone. O `medcontrol_v3.html` pode estar falhando ao montar o React. **Testar imediatamente.**
+
+### 🟡 Importante
+- **`styles.css` na raiz**: Aparentemente solto, sem referência clara em `medcontrol_v3.html`. Pode ser um arquivo órfão dos protótipos antigos.
+- **`node_modules` presente**: O app usa CDN (sem bundler), então `node_modules` pode ser resíduo de uma tentativa anterior com npm. Verificar se algum `package.json` existe.
+- **Arquivos `mcp-integration.js` e `mcp-memory.js`**: São placeholders sem implementação real — enganosos.
+
+### 🟢 Baixa prioridade
+- Três HTMLs redundantes na raiz (`MVP`, `v3 visual`, `v3`). Gera confusão sobre qual é o arquivo principal.
+- `walkthrough.md(2)` é uma cópia duplicada.
+- `merge.py` não tem mais utilidade.
+
+---
+
+## 🚀 Próximos Passos Priorizados
+
+### Passo 1 — Limpeza e Organização (AGORA)
+> Eliminar arquivos redundantes e bagunça para ter clareza
+
+- [ ] Deletar `medcontrol_MVP.html` (monolítico original, substituído)
+- [ ] Deletar `medcontrol_v3(visual).html` (protótipo visual, substituído)
+- [ ] Deletar `walkthrough.md(2)` (duplicata)
+- [ ] Deletar `merge.py` (script auxiliar obsoleto)
+- [ ] Verificar se `styles.css` e `node_modules` são necessários
+
+### Passo 2 — Testar o App (AGORA)
+> Confirmar que `medcontrol_v3.html` abre e renderiza corretamente
+
+- [ ] Abrir `medcontrol_v3.html` no navegador
+- [ ] Verificar se o login funciona com um usuário Supabase
+- [ ] Registrar um atendimento e confirmar que salva no banco
+- [ ] Recarregar a página e confirmar que os dados persistem
+
+### Passo 3 — Funcionalidades que Faltam
+> Features do roadmap original ainda não implementadas
+
+| Feature | Prioridade | Complexidade |
+|---------|-----------|-------------|
+| **Relatórios com gráficos reais** | 🔴 Alta | Média — integrar Chart.js ou Recharts via CDN |
+| **Exportar PDF/Excel** | 🔴 Alta | Média — usar biblioteca no browser |
+| **Cadastro de novo usuário** | 🔴 Alta | Baixa — tela de Sign Up faltando |
+| **Editar/Deletar atividade** | 🟡 Média | Baixa — operações no Supabase já prontas |
+| **Filtros avançados** | 🟡 Média | Média — filtrar por data, convênio, local |
+| **Upload de comprovante (OCR)** | 🟢 Futura | Alta — integrar Vision API ou Tesseract.js |
+| **App Mobile (React Native)** | 🟢 Futura | Muito Alta — nova plataforma |
+
+### Passo 4 — Migrar para Bundler Moderno (FUTURO)
+> A arquitetura atual usa Babel Standalone no browser (lento e limitado)
+
+- [ ] Migrar para **Vite + React** (build real, hot-reload, performance)
+- [ ] Converter módulos `app/*.js` para componentes `.jsx`
+- [ ] Manter Supabase como backend (sem mudanças no banco)
+
+---
+
+## 📌 Estrutura Ideal Após Limpeza
+
+```
+App Controle Médico/
+├── app/                  ← Módulos React
+│   ├── context.js
+│   ├── main.js
+│   ├── components.js
+│   ├── icons.js
+│   ├── data.js
+│   ├── supabase.js
+│   ├── pages-dashboard.js
+│   ├── pages-register.js
+│   ├── pages-activities.js
+│   ├── pages-audit.js
+│   ├── pages-reports.js
+│   └── pages-other.js
+├── medcontrol_v3.html    ← ÚNICO arquivo principal
+├── setup.sql             ← Schema do banco
+└── README.md             ← Documentação (criar)
+```
